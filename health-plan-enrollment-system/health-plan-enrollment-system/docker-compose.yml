@@ -1,0 +1,12 @@
+services:
+  health-plan-enrollment-system:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - enrollment_data:/app/data
+    environment:
+      - DATABASE_URL=sqlite:////app/data/enrollment.db
+
+volumes:
+  enrollment_data:

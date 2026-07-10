@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Health Plan Enrollment System</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #ffffff;
+    --text: #1e293b;
+    --muted: #64748b;
+    --active: #2e8b57;
+    --pending: #d9a441;
+    --terminated: #64748b;
+    --cancelled: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f1f5f9; color: var(--text); }
+  header { background: var(--bg); color: white; padding: 20px 32px; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 4px 0 0; color: #94a3b8; font-size: 14px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px; display: grid; gap: 20px; grid-template-columns: 1fr; }
+  .panel { background: var(--panel); border-radius: 10px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  .panel h2 { margin-top: 0; font-size: 16px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #e2e8f0; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
+  .status { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: white; }
+  .status-Active { background: var(--active); }
+  .status-Pending { background: var(--pending); }
+  .status-Terminated { background: var(--terminated); }
+  .status-Cancelled { background: var(--cancelled); }
+  .empty-state { color: var(--muted); font-size: 14px; padding: 12px 0; }
+  select, input, button { padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 14px; }
+  button { background: var(--bg); color: white; border: none; cursor: pointer; }
+  button:hover { opacity: 0.9; }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 8px; }
+  .form-grid label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 3px; }
+  .form-actions { margin-top: 12px; }
+  .msg { margin-top: 10px; font-size: 13px; padding: 8px 10px; border-radius: 6px; }
+  .msg-error { background: #fee2e2; color: #991b1b; }
+  .msg-success { background: #dcfce7; color: #166534; }
+  .msg-warning { background: #fef3c7; color: #92400e; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Health Plan Enrollment System</h1>
+  <p>Members, dependents, plan catalog, and enrollment eligibility &amp; premium calculation.</p>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>Members</h2>
+    <div id="members-container"><div class="empty-state">Loading...</div></div>
+  </section>
+
+  <section class="panel">
+    <h2>Submit Enrollment</h2>
+    <div class="form-grid">
+      <div>
+        <label>Member</label>
+        <select id="member-select"></select>
+      </div>
+      <div>
+        <label>Plan</label>
+        <select id="plan-select"></select>
+      </div>
+      <div>
+        <label>Coverage Tier</label>
+        <select id="coverage-tier">
+          <option>Employee Only</option>
+          <option>Employee+Spouse</option>
+          <option>Employee+Children</option>
+          <option>Family</option>
+        </select>
+      </div>
+      <div>
+        <label>Enrollment Type</label>
+        <select id="enrollment-type">
+          <option>Open Enrollment</option>
+          <option>Special Enrollment</option>
+          <option>New Hire</option>
+        </select>
+      </div>
+      <div>
+        <label>Qualifying Life Event (if Special)</label>
+        <input id="qle" type="text" placeholder="e.g. Marriage, Birth" />
+      </div>
+      <div>
+        <label>Effective Date</label>
+        <input id="effective-date" type="date" />
+      </div>
+    </div>
+    <div class="form-actions">
+      <button onclick="submitEnrollment()">Submit Enrollment</button>
+    </div>
+    <div id="enrollment-msg"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Enrollment History</h2>
+    <div id="enrollments-container"><div class="empty-state">Select a member above.</div></div>
+  </section>
+</main>
+
+<script>
+const API = "/api";
+
+async function loadMembers() {
+  const res = await fetch(`${API}/members`);
+  const members = await res.json();
+  const container = document.getElementById("members-container");
+  const select = document.getElementById("member-select");
+
+  if (!members.length) {
+    container.innerHTML = '<div class="empty-state">No members yet. POST to /api/members to add one.</div>';
+    return;
+  }
+
+  select.innerHTML = members.map(m => `<option value="${m.id}">${m.first_name} ${m.last_name} (${m.employee_id})</option>`).join("");
+
+  container.innerHTML = `
+    <table>
+      <thead><tr><th>Name</th><th>Employee ID</th><th>Status</th><th>Hire Date</th></tr></thead>
+      <tbody>
+        ${members.map(m => `
+          <tr>
+            <td>${m.first_name} ${m.last_name}</td>
+            <td>${m.employee_id}</td>
+            <td>${m.employment_status}</td>
+            <td>${m.hire_date}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    </table>
+  `;
+
+  select.addEventListener("change", () => loadEnrollments(select.value));
+  if (members.length) loadEnrollments(select.value);
+}
+
+async function loadPlans() {
+  const res = await fetch(`${API}/plans`);
+  const plans = await res.json();
+  const select = document.getElementById("plan-select");
+  select.innerHTML = plans.map(p => `<option value="${p.id}">${p.name} — $${p.monthly_premium_employee_only.toFixed(2)}/mo (EE only)</option>`).join("");
+}
+
+async function loadEnrollments(memberId) {
+  const container = document.getElementById("enrollments-container");
+  if (!memberId) return;
+  const res = await fetch(`${API}/members/${memberId}/enrollments`);
+  const enrollments = await res.json();
+
+  if (!enrollments.length) {
+    container.innerHTML = '<div class="empty-state">No enrollments yet for this member.</div>';
+    return;
+  }
+
+  container.innerHTML = `
+    <table>
+      <thead><tr><th>Effective Date</th><th>Coverage Tier</th><th>Type</th><th>Premium</th><th>Status</th></tr></thead>
+      <tbody>
+        ${enrollments.map(e => `
+          <tr>
+            <td>${e.effective_date}</td>
+            <td>${e.coverage_tier}</td>
+            <td>${e.enrollment_type}</td>
+            <td>$${e.calculated_monthly_premium.toFixed(2)}/mo</td>
+            <td><span class="status status-${e.status}">${e.status}</span></td>
+          </tr>
+        `).join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+async function submitEnrollment() {
+  const memberId = document.getElementById("member-select").value;
+  const planId = document.getElementById("plan-select").value;
+  const coverageTier = document.getElementById("coverage-tier").value;
+  const enrollmentType = document.getElementById("enrollment-type").value;
+  const qle = document.getElementById("qle").value;
+  const effectiveDate = document.getElementById("effective-date").value;
+  const msgEl = document.getElementById("enrollment-msg");
+
+  if (!memberId || !planId || !effectiveDate) {
+    msgEl.innerHTML = '<div class="msg msg-error">Please select a member, plan, and effective date.</div>';
+    return;
+  }
+
+  const payload = {
+    plan_id: parseInt(planId),
+    coverage_tier: coverageTier,
+    enrollment_type: enrollmentType,
+    qualifying_life_event: qle || null,
+    effective_date: effectiveDate,
+  };
+
+  try {
+    const res = await fetch(`${API}/members/${memberId}/enrollments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      msgEl.innerHTML = `<div class="msg msg-error">${data.detail || "Enrollment failed."}</div>`;
+      return;
+    }
+
+    let html = `<div class="msg msg-success">Enrollment submitted: ${data.plan_name}, $${data.calculated_monthly_premium.toFixed(2)}/mo (${data.status})</div>`;
+    if (data.warnings && data.warnings.length) {
+      html += `<div class="msg msg-warning">${data.warnings.join("<br>")}</div>`;
+    }
+    msgEl.innerHTML = html;
+    loadEnrollments(memberId);
+  } catch (e) {
+    msgEl.innerHTML = '<div class="msg msg-error">Unexpected error submitting enrollment.</div>';
+  }
+}
+
+loadMembers();
+loadPlans();
+</script>
+
+</body>
+</html>
